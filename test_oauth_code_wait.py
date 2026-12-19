@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 import time
 import unittest
+from urllib.parse import urlsplit
 import uuid
 
 
@@ -18,7 +19,7 @@ def load_fetch(browser):
 
     ns = dict(asyncio=asyncio, time=time, uuid=uuid, browser=browser,
               browser_lock=asyncio.Lock(), force_debug=False,
-              trace_step=trace_step, DEFAULT_TIMEOUT_PAGE=50000, DEFAULT_TIMEOUT_INPUT=50000,
+              trace_step=trace_step, urlsplit=urlsplit, DEFAULT_TIMEOUT_PAGE=50000, DEFAULT_TIMEOUT_INPUT=50000,
               http_response=lambda message, process_id, status=400: (status, message))
     for name in ('log_start_process', 'log_start_context', 'log_end_context', 'log_process'):
         ns[name] = lambda *args: None
@@ -47,7 +48,8 @@ class Browser:
         return self
 
     def on(self, name, callback):
-        self.callback = callback
+        if name == 'requestfailed':
+            self.callback = callback
 
     async def goto(self, *args, **kwargs):
         pass

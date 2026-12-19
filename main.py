@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 from playwright.async_api import async_playwright
 import uuid
 import os
+from urllib.parse import urlsplit
 
 app = FastAPI()
 
@@ -219,6 +220,13 @@ async def fetch(request: Request):
                         log_process(f"URL parse error: {e}", process_id)
 
             page.on("requestfailed", on_request_failed)
+
+            def on_navigated(frame):
+                if frame == page.main_frame:
+                    u = urlsplit(frame.url)
+                    log_process(f"Page: {u.scheme}://{u.netloc}{u.path}", process_id)  # no query: may hold tokens
+
+            page.on("framenavigated", on_navigated)
 
             log_process(f"Navigating to login: {url}", process_id)
             await trace_step('page.goto', page.goto(url, wait_until="domcontentloaded", timeout=timeout_page), process_id)
