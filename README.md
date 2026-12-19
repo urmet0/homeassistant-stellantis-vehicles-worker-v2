@@ -16,7 +16,9 @@ handled one at a time (a lock guards the browser).
 2. Waits for the Gigya login form (`#gigya-login-form`), types email and password, submits.
 3. Waits for the consent form (`#cvs_from`) and clicks authorize.
 4. The OAuth redirect goes to a custom `mym...://` scheme the browser cannot load. That failed
-   request is intercepted and the `code` query parameter is read from it.
+   request is intercepted and the `code` query parameter is read from it. The worker waits for that
+   event (up to `TIMEOUT_PAGE`) before closing the browser context, so a late or early redirect is
+   handled.
 5. Returns the code.
 
 ## API
@@ -32,12 +34,13 @@ JSON body:
 | `password` | yes | Account password |
 | `timeout_page` | no | ms for navigation and the code wait (overrides `TIMEOUT_PAGE`) |
 | `timeout_input` | no | ms for waiting on form elements (overrides `TIMEOUT_INPUT`) |
-| `debug` | no | Verbose logging |
+| `debug` | no | Accepted but currently has no effect: logging is always on |
 
 Responses:
 
 - `200` `{"code": "<authorization code>"}`
-- `400` `{"message": "<error> [<process_id>]", "code": 400}`
+- `400` `{"message": "<error> [<process_id>]", "code": 400}`. For unexpected failures the message is
+  only the exception type, e.g. `TimeoutError; see worker stage logs`: details are in the logs.
 
 CORS is open (`*`). There is no authentication: do not expose it publicly without a gateway in front.
 
@@ -70,10 +73,18 @@ Notes:
 
 ## Logging
 
-Every main-frame navigation is logged with method, URL path and parameters, e.g.
-`POST https://host/path params: client_id=x&state=***&password=***`. Values of keys containing
-`pass`, `token`, `code`, `secret`, `assertion`, `sig`, `state` or `nonce` are masked. Everything
-else (including the email) is shown.
+Logging is always on, written to stdout with a UTC timestamp and a per-request `process_id`.
+Login URLs and raw exception messages are deliberately not logged.
+
+- **Stages:** every step is logged as `START`, `DONE` or `FAIL <stage> after <seconds>`, with the
+  exception type on failure, e.g. `FAIL page.wait_for_selector:authorize after 200.01s (TimeoutError)`.
+  The stage name tells you which timeout applied: `authorize` and the email/password selectors use
+  `TIMEOUT_INPUT`; `page.goto`, `page.wait_for_load_state` and `oauth.code_received` use `TIMEOUT_PAGE`.
+- **Navigations:** every main-frame navigation is logged with method, URL path and parameters, e.g.
+  `POST https://host/path params: client_id=x&state=***&password=***`. Values of keys containing
+  `pass`, `token`, `code`, `secret`, `assertion`, `sig`, `state` or `nonce` are masked. Everything
+  else (including the email) is shown.
+- **Browser lock:** time spent waiting for the shared browser lock is logged.
 
 ## Run
 
@@ -88,12 +99,14 @@ docker run -p 3000:3000 stellantis-worker
 ## Tests
 
 ```
-python -m unittest test_request_logging
+python -m unittest test_oauth_code_wait
 ```
+
+The tests use a fake browser (no Chromium, no dependencies, no login). They cover delayed, early and
+missing OAuth callbacks, isolation between requests, and the request-logging masking.
 
 ## Known limitations
 
-- The code wait is not event based: the worker can return `Code not found` if the redirect has not
-  failed yet when it checks.
 - `/health` uses `wait_for(..., timeout=10000)`, which is seconds, not milliseconds.
+- Some state (`process_start`, `force_debug`) is global and shared between requests.
 - Login selectors are tied to the current Stellantis/Gigya pages and may break if those change.
