@@ -111,6 +111,9 @@ async def start_browser():
 @app.on_event("startup")
 async def startup():
     log_process("Diagnostic build: stage-logs-v2-codewait", "startup", True)
+    for name, value in (("TIMEOUT_PAGE", DEFAULT_TIMEOUT_PAGE), ("TIMEOUT_INPUT", DEFAULT_TIMEOUT_INPUT)):
+        if name in os.environ:
+            log_process(f"Config overridden by environment: {name}={value}", "startup", True)
     async with browser_lock:
         await start_browser()
 
