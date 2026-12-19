@@ -4,8 +4,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from playwright.async_api import async_playwright
 import uuid
+import os
 
 app = FastAPI()
+
+# Default timeouts (ms), set at container start, e.g. docker run -e TIMEOUT_PAGE=120000; a request payload still overrides them.
+DEFAULT_TIMEOUT_PAGE = int(os.environ.get("TIMEOUT_PAGE", 50000))
+DEFAULT_TIMEOUT_INPUT = int(os.environ.get("TIMEOUT_INPUT", 50000))
 
 browser_process_id = None
 process_start = None
@@ -157,8 +162,8 @@ async def fetch(request: Request):
         url = payload.get("url")
         email = payload.get("email")
         password = payload.get("password")
-        timeout_page = payload.get("timeout_page", 50000)
-        timeout_input = payload.get("timeout_input", 50000)
+        timeout_page = payload.get("timeout_page", DEFAULT_TIMEOUT_PAGE)
+        timeout_input = payload.get("timeout_input", DEFAULT_TIMEOUT_INPUT)
         force_debug = payload.get("debug", False)
 
         if not url or not email or not password:
