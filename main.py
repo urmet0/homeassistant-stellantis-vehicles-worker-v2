@@ -5,7 +5,8 @@ from fastapi.responses import JSONResponse
 from playwright.async_api import async_playwright
 import uuid
 import os
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qsl
+import re
 
 app = FastAPI()
 
@@ -25,6 +26,19 @@ ko_count = 0
 playwright = None
 browser = None
 browser_lock = asyncio.Lock()
+
+SENSITIVE = re.compile(r"pass|token|code|secret|assertion|sig|state|nonce", re.I)
+
+def describe_request(req):
+    """'METHOD scheme://host/path' plus query/form params; values of sensitive keys are masked."""
+    u = urlsplit(req.url)
+    params = parse_qsl(u.query, keep_blank_values=True)
+    try:
+        params += parse_qsl(req.post_data or "", keep_blank_values=True)
+    except Exception:
+        pass  # binary or unreadable body
+    shown = "&".join(f"{k}={'***' if SENSITIVE.search(k) else v}" for k, v in params)
+    return f"{req.method} {u.scheme}://{u.netloc}{u.path}" + (f" params: {shown}" if shown else "")
 
 def log_process(message, process_id, force=None):
     # Diagnostic build: always log, with no URLs or raw exception messages.
@@ -221,12 +235,11 @@ async def fetch(request: Request):
 
             page.on("requestfailed", on_request_failed)
 
-            def on_navigated(frame):
-                if frame == page.main_frame:
-                    u = urlsplit(frame.url)
-                    log_process(f"Page: {u.scheme}://{u.netloc}{u.path}", process_id)  # no query: may hold tokens
+            def on_request(req):
+                if req.is_navigation_request() and req.frame == page.main_frame:
+                    log_process(describe_request(req), process_id)
 
-            page.on("framenavigated", on_navigated)
+            page.on("request", on_request)
 
             log_process(f"Navigating to login: {url}", process_id)
             await trace_step('page.goto', page.goto(url, wait_until="domcontentloaded", timeout=timeout_page), process_id)
